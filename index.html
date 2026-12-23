@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#265337" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="리틀돔 LittleDome" />
+  <title>리틀돔 LittleDome - 스마트 EV 홈 충전기 PWA</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <!-- 동적 PWA 아이콘 & Manifest는 하단 스크립트에서 LittleDome SVG Data URL로 주입됩니다 -->
+  <link id="appleTouchIcon" rel="apple-touch-icon" href="" />
+  <link id="dynamicManifest" rel="manifest" href="" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Pretendard', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'Roboto', 'sans-serif'],
+          },
+          colors: {
+            dome: {
+              primary: '#265337',   // 공식 리틀돔 딥 포레스트 그린
+              dark: '#1d402a',      // Hover / Dark 그린
+              cream: '#f7f6f1',     // 공식 로고 웜 오프화이트 배경
+              sage: '#eaf2ec',      // 활성 상태 라이트 세이지 틴트
+              accent: '#4a8c62',    // 다크 모드용 밝은 포레스트 악센트
+              night: '#0b140f'      // 다크 모드 딥 그린 배경
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .gauge-ring {
+      transition: stroke-dashoffset 0.7s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.4s ease;
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(38, 83, 55, 0.25);
+    }
+    .dark input[type="range"]::-webkit-slider-runnable-track {
+      background: rgba(74, 140, 98, 0.35);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -6px;
+      background-color: #265337;
+      height: 18px;
+      width: 18px;
+      border-radius: 50%;
+      border: 2px solid #f7f6f1;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    .dark input[type="range"]::-webkit-slider-thumb {
+      background-color: #4a8c62;
+    }
+  </style>
+</head>
+<body class="bg-dome-cream dark:bg-[#070d0a] text-slate-900 dark:text-slate-100 font-sans min-h-screen flex flex-col lg:flex-row items-center justify-center p-2 sm:p-5 gap-5 transition-colors duration-300">
+
+  <!-- 좌측 데스크톱 가이드 & 실시간 BLE 패킷 모니터 패널 -->
+  <aside class="w-full max-w-[420px] lg:max-w-[360px] bg-white dark:bg-[#101c15] border border-dome-primary/15 dark:border-dome-primary/40 rounded-3xl p-5 shadow-xl flex flex-col gap-4">
+    <!-- 브랜드 헤더 -->
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-12 h-12 rounded-2xl bg-dome-cream border border-dome-primary/20 flex items-center justify-center overflow-hidden p-1 shrink-0 brand-logo-slot">
+          <!-- JS가 LittleDome SVG 로고를 주입 -->
+        </div>
+        <div>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-dome-primary dark:text-emerald-400">Official EV Charger PWA</span>
+          <h1 class="text-base font-extrabold leading-tight text-dome-primary dark:text-dome-cream">리틀돔 <span class="font-semibold text-sm opacity-80">LittleDome</span></h1>
+          <p class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Protocol v1.5.2 · OTM7KHC</p>
+        </div>
+      </div>
+
+      <button onclick="toggleTheme()" title="다크/라이트 모드 전환" class="p-2.5 rounded-2xl bg-dome-sage dark:bg-dome-primary/30 text-dome-primary dark:text-emerald-300 hover:opacity-80 transition">
+        <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+        <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+
+    <!-- 시뮬레이터 모드 토글 (기본 ON) -->
+    <div class="bg-dome-sage/80 dark:bg-dome-primary/20 border border-dome-primary/20 dark:border-dome-primary/40 rounded-2xl p-3.5 flex items-center justify-between">
+      <div>
+        <div class="text-xs font-bold text-dome-primary dark:text-emerald-300">시뮬레이터 모드</div>
+        <div class="text-[10px] text-slate-600 dark:text-slate-400">끄면 실제 Web Bluetooth로 연결합니다</div>
+      </div>
+      <button id="simModeToggle" onclick="toggleSimulatorMode()" class="w-12 h-6 rounded-full bg-dome-primary p-0.5 transition-colors flex items-center justify-end">
+        <span class="w-5 h-5 rounded-full bg-dome-cream shadow"></span>
+      </button>
+    </div>
+
+    <!-- 상태 시뮬레이터 버튼 -->
+    <div class="bg-dome-cream/70 dark:bg-[#0b140f] rounded-2xl p-3 border border-dome-primary/15 dark:border-dome-primary/30 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-dome-primary dark:text-emerald-300">충전기 상태 테스트 (0x11)</span>
+        <span class="text-[10px] font-mono text-slate-400">STX 0xEF</span>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button onclick="setChargerState('standby')" data-sim="standby" class="sim-state-btn text-[11px] py-1.5 rounded-xl font-semibold border border-dome-primary/20 transition">대기(0x00)</button>
+        <button onclick="setChargerState('charging')" data-sim="charging" class="sim-state-btn text-[11px] py-1.5 rounded-xl font-semibold border border-dome-primary/20 transition">충전(0x01)</button>
+        <button onclick="setChargerState('nonpw')" data-sim="nonpw" class="sim-state-btn text-[11px] py-1.5 rounded-xl font-semibold border border-dome-primary/20 transition">무인증(0x02)</button>
+      </div>
+    </div>
+
+    <!-- 실시간 20바이트 HEX 패킷 모니터 -->
+    <div class="bg-[#09110d] border border-dome-primary/40 rounded-2xl p-3 flex flex-col gap-2">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-emerald-400 font-mono">BLE 20B Packet Monitor</span>
+        <button onclick="clearPacketLog()" class="text-[10px] text-slate-400 hover:text-white">지우기</button>
+      </div>
+      <div id="packetLogBox" class="h-36 overflow-y-auto no-scrollbar font-mono text-[10px] leading-relaxed space-y-1 text-slate-300">
+        <div class="text-slate-500">// v1.5.2 Little-Endian 패킷 대기 중...</div>
+      </div>
+    </div>
+
+    <div class="text-[10px] text-slate-500 dark:text-slate-400 space-y-1 pt-1 border-t border-dome-primary/15 dark:border-dome-primary/30 font-mono">
+      <div class="flex justify-between"><span>UUID</span><span class="text-dome-primary dark:text-emerald-300 truncate ml-2">20f2a093-88f8-cd85-2f4c-24f20100d340</span></div>
+      <div class="flex justify-between"><span>Filter</span><span>OTM7KHC-*</span></div>
+      <div class="flex justify-between"><span>Retry</span><span>자동 3회 재전송 · CHK XOR</span></div>
+    </div>
+  </aside>
+
+  <!-- 메인 스마트폰 앱 프레임 -->
+  <main class="relative w-full max-w-[420px] h-[840px] max-h-[92vh] bg-dome-cream dark:bg-dome-night rounded-[44px] border-[8px] border-dome-primary dark:border-[#1d3527] shadow-[0_25px_70px_-15px_rgba(38,83,55,0.45)] flex flex-col overflow-hidden">
+
+    <!-- 상단 앱 헤더 (리틀돔 LittleDome 브랜드 바) -->
+    <header class="px-5 pt-4 pb-3 flex items-center justify-between bg-dome-cream/95 dark:bg-[#0e1913]/95 backdrop-blur-md border-b border-dome-primary/15 dark:border-dome-primary/30 z-20">
+      <button onclick="openModal('modal-ble')" class="flex items-center gap-2.5 text-left group">
+        <div class="w-10 h-10 rounded-2xl bg-dome-cream border border-dome-primary/25 flex items-center justify-center overflow-hidden p-0.5 shadow-sm brand-logo-slot"></div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-sm font-extrabold text-dome-primary dark:text-dome-cream tracking-tight">리틀돔 <span class="font-semibold text-xs opacity-80">LittleDome</span></span>
+          </div>
+          <div class="flex items-center gap-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+            <span id="headerDeviceName">OTM7KHC-1234</span>
+            <span>·</span>
+            <span id="headerUserRole" class="text-dome-primary dark:text-emerald-400 font-bold">ID 0001</span>
+          </div>
+        </div>
+      </button>
+
+      <button onclick="handleBleButton()" id="blePill" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dome-sage dark:bg-dome-primary/40 border border-dome-primary/30 text-dome-primary dark:text-emerald-300 text-[11px] font-bold transition active:scale-95">
+        <span id="bleDot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span id="blePillText">SIM 연결됨</span>
+      </button>
+    </header>
+
+    <!-- 토스트 알림 -->
+    <div id="toastBanner" class="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 z-50 w-[88%] opacity-0 -translate-y-2 transition-all duration-300">
+      <div class="bg-dome-primary text-dome-cream text-xs font-semibold px-4 py-3 rounded-2xl shadow-2xl border border-emerald-400/30 flex items-center gap-2">
+        <span>⚡</span>
+        <span id="toastMsg">메시지</span>
+      </div>
+    </div>
+
+    <!-- 스크롤 가능한 탭 본문 -->
+    <div class="flex-1 overflow-y-auto no-scrollbar px-4 py-4 space-y-4 pb-24">
+
+      <!-- ==================== TAB 1: 충전하기 ==================== -->
+      <section id="tab-home" class="tab-view space-y-4">
+        <div class="rounded-3xl bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <span id="statusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-dome-sage dark:bg-dome-primary/35 text-dome-primary dark:text-emerald-300">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span id="statusLabel">충전 중</span>
+            </span>
+            <button onclick="sendStatusRequest()" class="text-[11px] font-bold text-dome-primary dark:text-emerald-400 px-2.5 py-1 rounded-xl bg-dome-sage dark:bg-dome-primary/25 hover:opacity-80 transition">
+              상태 갱신 (0x10)
+            </button>
+          </div>
+
+          <!-- 원형 전력 게이지 -->
+          <div class="relative flex items-center justify-center my-1">
+            <svg class="w-48 h-48 -rotate-90" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="82" fill="none" stroke="currentColor" stroke-width="13" class="text-dome-sage dark:text-[#1b2e23]" />
+              <circle id="powerGaugeArc" cx="100" cy="100" r="82" fill="none" stroke="#265337" stroke-width="13" stroke-linecap="round"
+                stroke-dasharray="515.2" stroke-dashoffset="100" class="gauge-ring" />
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">실시간 출력 전력</span>
+              <div class="flex items-baseline gap-1 mt-0.5">
+                <span id="livePowerKw" class="text-4xl font-extrabold tabular-nums text-dome-primary dark:text-dome-cream">7.04</span>
+                <span class="text-sm font-bold text-dome-primary dark:text-emerald-400">kW</span>
+              </div>
+              <span id="gaugeDesc" class="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">완속 최대 출력 가동 중</span>
+            </div>
+          </div>
+
+          <!-- 세션 요약 3열 -->
+          <div class="grid grid-cols-3 gap-2 bg-dome-cream dark:bg-[#0b140f] rounded-2xl p-3 border border-dome-primary/10 dark:border-dome-primary/30 text-center">
+            <div>
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400">누적 충전량</span>
+              <span id="sessionKwh" class="text-sm font-extrabold tabular-nums">12.40 <small class="text-[10px] font-normal">kWh</small></span>
+            </div>
+            <div class="border-x border-dome-primary/15 dark:border-dome-primary/30">
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400">충전 시간</span>
+              <span id="sessionTime" class="text-sm font-extrabold tabular-nums">01:45:20</span>
+            </div>
+            <div>
+              <span class="block text-[10px] text-slate-500 dark:text-slate-400">예상 요금</span>
+              <span id="sessionCost" class="text-sm font-extrabold tabular-nums text-dome-primary dark:text-emerald-400">₩1,650</span>
+            </div>
+          </div>
+
+          <!-- 시작/종료 버튼 (0x50 / 0x60) -->
+          <button id="chargeActionBtn" onclick="toggleCharging()" class="w-full py-4 rounded-2xl font-bold text-sm tracking-wide shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white">
+            <span id="chargeActionText">충전 종료하기 (0x60)</span>
+          </button>
+        </div>
+
+        <!-- LCD 계측 데이터 동기화 -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-2xl p-3.5">
+            <span class="text-[10px] text-slate-500 dark:text-slate-400 block">입력 전압 (AC)</span>
+            <span id="lcdVolt" class="text-lg font-extrabold tabular-nums">220.4 <small class="text-xs font-semibold text-slate-400">V</small></span>
+          </div>
+          <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-2xl p-3.5">
+            <span class="text-[10px] text-slate-500 dark:text-slate-400 block">충전 전류</span>
+            <span id="lcdAmp" class="text-lg font-extrabold tabular-nums text-dome-primary dark:text-emerald-400">32.0 <small class="text-xs font-semibold text-slate-400">A</small></span>
+          </div>
+          <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-2xl p-3.5">
+            <span class="text-[10px] text-slate-500 dark:text-slate-400 block">내부 온도</span>
+            <span id="lcdTemp" class="text-lg font-extrabold tabular-nums">28.6 <small class="text-xs font-semibold text-slate-400">°C</small></span>
+          </div>
+          <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-2xl p-3.5">
+            <span class="text-[10px] text-slate-500 dark:text-slate-400 block">운영 모드 (0x21)</span>
+            <span id="lcdMode" class="text-sm font-extrabold text-dome-primary dark:text-emerald-300">사용자 인증</span>
+          </div>
+        </div>
+
+        <!-- 6A~32A 전류 조절 슬라이더 -->
+        <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-2xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold">최대 충전 전류 조절</span>
+            <span id="maxAmpBadge" class="px-2.5 py-0.5 rounded-full bg-dome-sage dark:bg-dome-primary/40 text-dome-primary dark:text-emerald-300 text-xs font-extrabold">32A (7.0kW)</span>
+          </div>
+          <input type="range" min="6" max="32" step="2" value="32" oninput="onAmpChange(this.value)" class="w-full" />
+          <div class="flex justify-between text-[10px] text-slate-400 font-mono">
+            <span>6A</span><span>16A</span><span>24A</span><span>32A</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: 제어·예약 ==================== -->
+      <section id="tab-control" class="tab-view hidden space-y-4">
+        <!-- 운영모드 설정 (0x20 / 0x70) -->
+        <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-3xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold">충전기 운영 모드 (0x70)</h2>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">즉시 충전(0x00) / 사용자 인증(0x01)</p>
+            </div>
+            <button onclick="sendModeCheck()" class="text-[11px] font-bold text-dome-primary dark:text-emerald-400 px-2 py-1 rounded-xl bg-dome-sage dark:bg-dome-primary/30">확인 0x20</button>
+          </div>
+          <div class="grid grid-cols-1 gap-2.5">
+            <button onclick="sendModeChange(0)" id="modeBtn0" class="text-left p-3.5 rounded-2xl border-2 transition border-slate-200 dark:border-dome-primary/25">
+              <div class="flex justify-between items-center">
+                <span class="text-xs font-bold">즉시 충전 (Plug & Charge)</span>
+                <span id="modeTag0" class="hidden text-[11px] font-bold text-dome-primary dark:text-emerald-400">● 적용됨</span>
+              </div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">앱 인증 없이 커넥터를 꽂으면 즉시 충전이 시작됩니다.</p>
+            </button>
+            <button onclick="sendModeChange(1)" id="modeBtn1" class="text-left p-3.5 rounded-2xl border-2 transition border-dome-primary dark:border-emerald-500 bg-dome-sage/60 dark:bg-dome-primary/25">
+              <div class="flex justify-between items-center">
+                <span class="text-xs font-bold">사용자 인증 모드 (보안)</span>
+                <span id="modeTag1" class="text-[11px] font-bold text-dome-primary dark:text-emerald-400">● 적용됨</span>
+              </div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">등록된 사용자 ID로 앱에서 [충전 시작]을 눌러야 충전됩니다.</p>
+            </button>
+          </div>
+        </div>
+
+        <!-- 예약 충전 설정 (0xE0 / 0xE2) -->
+        <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-3xl p-4 space-y-3.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold">예약 충전 설정 (0xE0)</h3>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">미선택 시 일회성(0x00)으로 동작</p>
+            </div>
+            <button onclick="sendScheduleCheck()" class="text-[11px] font-bold text-dome-primary dark:text-emerald-400 px-2 py-1 rounded-xl bg-dome-sage dark:bg-dome-primary/30">조회 0xE2</button>
+          </div>
+
+          <!-- 요일 비트마스크 선택 (일=0x40 ~ 월=0x01) -->
+          <div class="grid grid-cols-7 gap-1.5" id="dayButtons">
+            <button onclick="toggleDay(0x40, this)" data-bit="64" class="day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-sage dark:bg-dome-primary/20 text-dome-primary dark:text-emerald-300">일</button>
+            <button onclick="toggleDay(0x01, this)" data-bit="1" class="day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-primary text-dome-cream">월</button>
+            <button onclick="toggleDay(0x02, this)" data-bit="2" class="day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-primary text-dome-cream">화</button>
+            <button onclick="toggleDay(0x04, this)" data-bit="4" class="day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-primary text-dome-cream">수</button>
+            <button onclick="toggleDay(0x08, this)" data-bit="8" class="day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-primary text-dome-cream">목</button>
+            <button onclick="toggleDay(0x10, this)" data-bit="16" class="day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-primary text-dome-cream">금</button>
+            <button onclick="toggleDay(0x20, this)" data-bit="32" class="day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-sage dark:bg-dome-primary/20 text-dome-primary dark:text-emerald-300">토</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="bg-dome-cream dark:bg-[#0b140f] p-3 rounded-2xl border border-dome-primary/15 dark:border-dome-primary/30">
+              <span class="text-[10px] text-slate-400 block">시작 시간</span>
+              <input id="schedStart" type="time" value="22:00" class="mt-0.5 bg-transparent text-sm font-bold focus:outline-none w-full" />
+            </div>
+            <div class="bg-dome-cream dark:bg-[#0b140f] p-3 rounded-2xl border border-dome-primary/15 dark:border-dome-primary/30">
+              <span class="text-[10px] text-slate-400 block">종료 시간</span>
+              <input id="schedEnd" type="time" value="06:00" class="mt-0.5 bg-transparent text-sm font-bold focus:outline-none w-full" />
+            </div>
+          </div>
+
+          <button onclick="sendScheduleSave()" class="w-full py-3.5 rounded-2xl bg-dome-primary hover:bg-dome-dark text-dome-cream text-xs font-bold shadow-md transition">
+            예약 설정 저장하기 (0xE0)
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: 충전내역 ==================== -->
+      <section id="tab-history" class="tab-view hidden space-y-4">
+        <div class="rounded-3xl bg-dome-primary text-dome-cream p-5 shadow-lg">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold opacity-90">누적 충전 리포트</span>
+            <button onclick="sendHistoryRequest()" class="text-[11px] bg-white/15 hover:bg-white/25 px-3 py-1 rounded-full font-bold transition">기록 동기화 (0xD0)</button>
+          </div>
+          <div class="mt-3 flex items-baseline justify-between">
+            <div>
+              <span id="histTotalKwh" class="text-3xl font-extrabold">128.4</span>
+              <span class="text-sm font-semibold ml-1 opacity-80">kWh</span>
+            </div>
+            <span class="text-xs opacity-80">최대 10건 수신</span>
+          </div>
+        </div>
+
+        <!-- 간이 바 차트 -->
+        <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-3xl p-4">
+          <h3 class="text-xs font-bold mb-3">최근 충전 기록 그래프</h3>
+          <div id="historyChart" class="grid grid-cols-5 gap-2 items-end h-24 px-1"></div>
+        </div>
+
+        <!-- 0xD1 기록 리스트 -->
+        <div id="historyList" class="space-y-2.5"></div>
+      </section>
+
+      <!-- ==================== TAB 4: 충전기관리 ==================== -->
+      <section id="tab-manage" class="tab-view hidden space-y-4">
+
+        <!-- 공식 리틀돔 LittleDome 브랜드 카드 + 커스텀 로고 교체 -->
+        <div class="bg-dome-cream dark:bg-[#111f17] border border-dome-primary/25 dark:border-dome-primary/40 rounded-3xl p-5 flex flex-col items-center text-center gap-3 shadow-sm">
+          <div class="w-40 h-28 rounded-2xl bg-dome-cream border border-dome-primary/15 flex items-center justify-center p-2 overflow-hidden brand-logo-wordmark-slot">
+            <!-- JS가 워드마크 포함 LittleDome 공식 SVG 로고를 주입 -->
+          </div>
+          <div>
+            <h2 class="text-sm font-extrabold text-dome-primary dark:text-dome-cream">리틀돔 LittleDome 스마트 홈 충전기</h2>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">OctoFLEX-HC v1.5.2 BLE 통신 프로토콜 탑재</p>
+          </div>
+          <label class="cursor-pointer px-4 py-2 rounded-xl bg-dome-sage dark:bg-dome-primary/35 border border-dome-primary/30 text-dome-primary dark:text-emerald-300 text-xs font-bold hover:opacity-85 transition">
+            커스텀 이미지 교체 (JPG/PNG)
+            <input type="file" accept="image/*" class="hidden" onchange="handleCustomLogoUpload(event)" />
+          </label>
+        </div>
+
+        <!-- ID / 마스터 / 이름 / FW 제어 -->
+        <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-3xl p-4 space-y-3">
+          <h3 class="text-sm font-bold">기기 및 사용자 설정</h3>
+
+          <div class="space-y-2">
+            <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">현재 사용자 ID (0001~0020 / 마스터 0066)</label>
+            <div class="flex gap-2">
+              <input id="inputCurrentId" type="text" maxlength="4" value="0001" class="flex-1 px-3 py-2 rounded-xl bg-dome-cream dark:bg-[#0b140f] border border-dome-primary/25 font-mono text-sm font-bold" />
+              <input id="inputNewId" type="text" maxlength="4" placeholder="변경할 ID" class="flex-1 px-3 py-2 rounded-xl bg-dome-cream dark:bg-[#0b140f] border border-dome-primary/25 font-mono text-sm font-bold" />
+              <button onclick="sendIdChange()" class="px-3 py-2 rounded-xl bg-dome-primary text-dome-cream text-xs font-bold">변경 0x30</button>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <label class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">충전기 이름 변경 (4자리 숫자 · 변경 시 리셋)</label>
+            <div class="flex gap-2">
+              <input id="inputChargerName" type="text" maxlength="4" value="1234" class="flex-1 px-3 py-2 rounded-xl bg-dome-cream dark:bg-[#0b140f] border border-dome-primary/25 font-mono text-sm font-bold" />
+              <button onclick="sendNameChange()" class="px-3 py-2 rounded-xl bg-dome-primary text-dome-cream text-xs font-bold">이름 0x80</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button onclick="sendMasterPwSet()" class="py-2.5 rounded-xl bg-dome-sage dark:bg-dome-primary/30 text-dome-primary dark:text-emerald-300 text-xs font-bold">마스터 설정 (0x42)</button>
+            <button onclick="sendIdReset()" class="py-2.5 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-xs font-bold">ID 초기화 (0x40)</button>
+          </div>
+
+          <div class="flex items-center justify-between pt-2 border-t border-dome-primary/15 dark:border-dome-primary/30">
+            <span class="text-xs text-slate-500 dark:text-slate-400">펌웨어 버전: <b id="fwVersionText" class="text-dome-primary dark:text-emerald-300 font-mono">V2.0 (0x14.00)</b></span>
+            <button onclick="sendFwRequest()" class="px-3 py-1.5 rounded-xl bg-dome-sage dark:bg-dome-primary/30 text-dome-primary dark:text-emerald-300 text-[11px] font-bold">조회 0xC0</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 하단 내비게이션 탭 -->
+    <nav class="absolute bottom-0 inset-x-0 bg-dome-cream/95 dark:bg-[#0e1913]/95 backdrop-blur-xl border-t border-dome-primary/15 dark:border-dome-primary/35 px-3 pt-2 pb-5 grid grid-cols-4 gap-1 z-20">
+      <button onclick="switchTab('home')" data-tab="home" class="nav-tab flex flex-col items-center gap-1 py-1 text-dome-primary dark:text-emerald-400 font-bold">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        <span class="text-[10px]">충전하기</span>
+      </button>
+      <button onclick="switchTab('control')" data-tab="control" class="nav-tab flex flex-col items-center gap-1 py-1 text-slate-400">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span class="text-[10px]">제어·예약</span>
+      </button>
+      <button onclick="switchTab('history')" data-tab="history" class="nav-tab flex flex-col items-center gap-1 py-1 text-slate-400">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <span class="text-[10px]">충전내역</span>
+      </button>
+      <button onclick="switchTab('manage')" data-tab="manage" class="nav-tab flex flex-col items-center gap-1 py-1 text-slate-400">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="text-[10px]">충전기관리</span>
+      </button>
+    </nav>
+
+    <!-- BLE 연결 모달 / 스플래시 카드 -->
+    <div id="modal-ble" class="hidden absolute inset-0 bg-black/70 backdrop-blur-sm z-40 flex items-center justify-center p-5">
+      <div class="w-full bg-dome-cream dark:bg-[#111f17] rounded-3xl p-6 border border-dome-primary/30 text-center space-y-4 shadow-2xl">
+        <div class="flex justify-end -mb-3">
+          <button onclick="closeModal('modal-ble')" class="text-slate-400 hover:text-dome-primary text-sm font-bold">✕</button>
+        </div>
+        <div class="w-36 h-24 mx-auto rounded-2xl bg-dome-cream border border-dome-primary/15 flex items-center justify-center p-2 brand-logo-wordmark-slot"></div>
+        <div>
+          <h3 class="text-base font-extrabold text-dome-primary dark:text-dome-cream">리틀돔 LittleDome BLE 연결</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">주변 <span class="font-mono font-bold">OTM7KHC-*</span> 충전기를 검색합니다.</p>
+        </div>
+        <button onclick="connectRealBle()" class="w-full py-3.5 rounded-2xl bg-dome-primary hover:bg-dome-dark text-dome-cream text-xs font-bold shadow-lg transition">
+          실제 블루투스 충전기 연결하기
+        </button>
+        <button onclick="enableSimFromModal()" class="w-full py-3 rounded-2xl bg-dome-sage dark:bg-dome-primary/30 text-dome-primary dark:text-emerald-300 text-xs font-bold">
+          시뮬레이터 모드로 체험하기
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. 공식 리틀돔 (LittleDome) 인라인 SVG 로고 컴포넌트 및 동적 PWA 아이콘 생성
+    // =========================================================================
+    const LITTLE_DOME_ICON_SVG = `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 165" class="w-full h-full">
+        <rect width="240" height="165" fill="#f7f6f1" rx="20"/>
+        <!-- 돔 캐노피 외곽 아치 & 좌측 내부 아치 -->
+        <path d="M40 112 C40 48, 84 18, 128 18 C176 18, 206 54, 206 108" fill="none" stroke="#265337" stroke-width="10" stroke-linecap="round"/>
+        <path d="M40 112 C62 96, 84 88, 98 84" fill="none" stroke="#265337" stroke-width="10" stroke-linecap="round"/>
+        <!-- 중앙 전기차 충전기 본체 -->
+        <rect x="96" y="64" width="52" height="78" rx="10" fill="none" stroke="#265337" stroke-width="9"/>
+        <!-- 베이스 받침선 -->
+        <line x1="86" y1="142" x2="158" y2="142" stroke="#265337" stroke-width="9" stroke-linecap="round"/>
+        <!-- 중앙 번개 아이콘 -->
+        <path d="M126 78 L110 105 L121 105 L116 128 L134 99 L123 99 Z" fill="#265337"/>
+        <!-- 우측 충전 케이블 및 2핀 EV 플러그 -->
+        <path d="M148 142 C170 142, 180 132, 180 110 L180 104" fill="none" stroke="#265337" stroke-width="8" stroke-linecap="round"/>
+        <path d="M169 88 L191 88 L191 97 C191 104, 186 108, 180 108 C174 108, 169 104, 169 97 Z" fill="none" stroke="#265337" stroke-width="7"/>
+        <line x1="175" y1="77" x2="175" y2="88" stroke="#265337" stroke-width="6" stroke-linecap="round"/>
+        <line x1="185" y1="77" x2="185" y2="88" stroke="#265337" stroke-width="6" stroke-linecap="round"/>
+      </svg>`;
+
+    const LITTLE_DOME_WORDMARK_SVG = `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 215" class="w-full h-full">
+        <rect width="260" height="215" fill="#f7f6f1" rx="20"/>
+        <g transform="translate(10, 6)">
+          <!-- 돔 캐노피 외곽 아치 & 좌측 내부 아치 -->
+          <path d="M36 108 C36 44, 82 14, 126 14 C174 14, 206 50, 206 104" fill="none" stroke="#265337" stroke-width="9.5" stroke-linecap="round"/>
+          <path d="M36 108 C58 92, 82 84, 96 80" fill="none" stroke="#265337" stroke-width="9.5" stroke-linecap="round"/>
+          <!-- 중앙 충전기 본체 -->
+          <rect x="94" y="60" width="52" height="78" rx="10" fill="none" stroke="#265337" stroke-width="8.5"/>
+          <line x1="84" y1="138" x2="156" y2="138" stroke="#265337" stroke-width="8.5" stroke-linecap="round"/>
+          <!-- 번개 아이콘 -->
+          <path d="M124 74 L108 101 L119 101 L114 124 L132 95 L121 95 Z" fill="#265337"/>
+          <!-- 케이블 & 2핀 플러그 -->
+          <path d="M146 138 C168 138, 178 128, 178 106 L178 100" fill="none" stroke="#265337" stroke-width="7.5" stroke-linecap="round"/>
+          <path d="M167 84 L189 84 L189 93 C189 100, 184 104, 178 104 C172 104, 167 100, 167 93 Z" fill="none" stroke="#265337" stroke-width="6.5"/>
+          <line x1="173" y1="73" x2="173" y2="84" stroke="#265337" stroke-width="5.5" stroke-linecap="round"/>
+          <line x1="183" y1="73" x2="183" y2="84" stroke="#265337" stroke-width="5.5" stroke-linecap="round"/>
+        </g>
+        <!-- LittleDome 공식 워드마크 -->
+        <text x="130" y="193" text-anchor="middle" fill="#265337" font-family="Pretendard, -apple-system, BlinkMacSystemFont, sans-serif" font-size="38" font-weight="700" letter-spacing="-0.5">LittleDome</text>
+      </svg>`;
+
+    function injectBrandLogos(customDataUrl = null) {
+      document.querySelectorAll('.brand-logo-slot').forEach(el => {
+        el.innerHTML = customDataUrl
+          ? `<img src="${customDataUrl}" alt="LittleDome" class="w-full h-full object-contain rounded-xl"/>`
+          : LITTLE_DOME_ICON_SVG;
+      });
+      document.querySelectorAll('.brand-logo-wordmark-slot').forEach(el => {
+        el.innerHTML = customDataUrl
+          ? `<img src="${customDataUrl}" alt="LittleDome" class="w-full h-full object-contain rounded-xl"/>`
+          : LITTLE_DOME_WORDMARK_SVG;
+      });
+      // 동적 PWA Manifest & apple-touch-icon 갱신
+      const iconUrl = customDataUrl || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LITTLE_DOME_WORDMARK_SVG);
+      document.getElementById('appleTouchIcon').setAttribute('href', iconUrl);
+      const manifest = {
+        name: '리틀돔 LittleDome EV 충전기',
+        short_name: 'LittleDome',
+        start_url: '.',
+        display: 'standalone',
+        background_color: '#f7f6f1',
+        theme_color: '#265337',
+        icons: [{ src: iconUrl, sizes: '512x512', type: customDataUrl ? 'image/png' : 'image/svg+xml' }]
+      };
+      const manifestUrl = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifest));
+      document.getElementById('dynamicManifest').setAttribute('href', manifestUrl);
+    }
+
+    function handleCustomLogoUpload(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        injectBrandLogos(ev.target.result);
+        showToast('커스텀 로고 이미지가 적용되었습니다.');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // =========================================================================
+    // 2. OctoFLEX-HC v1.5.2 BLE 통신 프로토콜 엔진 (20B Fixed Little-Endian)
+    // =========================================================================
+    const BLE_SERVICE_UUID = '20f2a093-88f8-cd85-2f4c-24f20100d340';
+    const STX = 0xEF;
+    const PACKET_SIZE = 20;
+
+    let bleDevice = null;
+    let bleCharacteristic = null;
+
+    const appState = {
+      simMode: true,
+      chargerState: 'charging', // standby | charging | nonpw
+      mode: 1, // 0=즉시충전, 1=사용자인증
+      maxAmp: 32,
+      kwh: 12.40,
+      seconds: 6320,
+      scheduleMask: 0x3E, // 월~금
+      chargerName: '1234',
+      userId: '0001'
+    };
+
+    // 체크섬 계산 (STX ~ DATA 합산 후 & 0xFF, XOR)
+    function calcChecksum(bytes19) {
+      let sum = 0;
+      for (let i = 0; i < 19; i++) sum += bytes19[i];
+      return (sum & 0xFF) ^ 0x00;
+    }
+
+    // 20바이트 패킷 조립
+    function buildPacket(cmd, payloadBytes = []) {
+      const buf = new Uint8Array(PACKET_SIZE);
+      buf[0] = STX;
+      buf[1] = cmd;
+      for (let i = 0; i < Math.min(payloadBytes.length, 17); i++) {
+        buf[2 + i] = payloadBytes[i];
+      }
+      buf[19] = calcChecksum(buf);
+      return buf;
+    }
+
+    function asciiBytes(str, len = 4) {
+      const out = [];
+      for (let i = 0; i < len; i++) {
+        out.push(i < str.length ? str.charCodeAt(i) : 0x30);
+      }
+      return out;
+    }
+
+    function toHexString(u8) {
+      return Array.from(u8).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+    }
+
+    function logPacket(dir, cmd, u8) {
+      const box = document.getElementById('packetLogBox');
+      const color = dir === 'TX' ? 'text-emerald-400' : 'text-amber-300';
+      const line = document.createElement('div');
+      line.innerHTML = `<span class="${color} font-bold">[${dir} 0x${cmd.toString(16).toUpperCase().padStart(2,'0')}]</span> ${toHexString(u8)}`;
+      box.appendChild(line);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearPacketLog() {
+      document.getElementById('packetLogBox').innerHTML = '<div class="text-slate-500">// 로그가 초기화되었습니다.</div>';
+    }
+
+    // 3회 재시도 포함 송신 함수
+    async function sendProtocolCommand(cmd, payload = []) {
+      const packet = buildPacket(cmd, payload);
+      let attempt = 0;
+      while (attempt < 3) {
+        attempt++;
+        logPacket('TX', cmd, packet);
+        if (appState.simMode) {
+          await new Promise(r => setTimeout(r, 120));
+          handleSimulatedResponse(cmd);
+          return true;
+        }
+        try {
+          if (!bleCharacteristic) throw new Error('BLE 미연결');
+          await bleCharacteristic.writeValue(packet);
+          return true;
+        } catch (err) {
+          if (attempt >= 3) {
+            showToast(`통신 실패 (3회 재시도 초과): ${err.message}`);
+            return false;
+          }
+        }
+      }
+      return false;
+    }
+
+    // 시뮬레이터 응답 패킷 생성기
+    function handleSimulatedResponse(cmd) {
+      const resCmd = cmd + 1;
+      const data = new Array(17).fill(0);
+      if (cmd === 0x10) {
+        data[0] = appState.chargerState === 'standby' ? 0x00 : (appState.chargerState === 'charging' ? 0x01 : 0x02);
+        const kwhInt = Math.round(appState.kwh * 100);
+        data[1] = kwhInt & 0xFF;
+        data[2] = (kwhInt >> 8) & 0xFF;
+        data[5] = appState.seconds & 0xFF;
+        data[6] = (appState.seconds >> 8) & 0xFF;
+        data[9] = 1; // Index
+      } else if (cmd === 0x20) {
+        data[0] = appState.mode;
+      } else if (cmd === 0xC0) {
+        data[0] = 0x14; // Major 2.0
+        data[1] = 0x00; // Minor 0
+      } else if (cmd === 0xE2) {
+        data[0] = appState.scheduleMask;
+        data[1] = 22; data[2] = 0; data[3] = 6; data[4] = 0;
+      } else {
+        data[0] = 0x01; // 성공 코드
+      }
+      const rx = buildPacket(resCmd, data);
+      logPacket('RX', resCmd, rx);
+    }
+
+    // 실제 Web Bluetooth 연결
+    async function connectRealBle() {
+      if (!navigator.bluetooth) {
+        showToast('이 브라우저는 Web Bluetooth를 지원하지 않습니다. (Android Chrome 권장)');
+        return;
+      }
+      try {
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: 'OTM7KHC-' }],
+          optionalServices: [BLE_SERVICE_UUID]
+        });
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService(BLE_SERVICE_UUID);
+        const chars = await service.getCharacteristics();
+        bleCharacteristic = chars[0];
+        if (bleCharacteristic?.properties?.notify) {
+          await bleCharacteristic.startNotifications();
+          bleCharacteristic.addEventListener('characteristicvaluechanged', e => {
+            const val = new Uint8Array(e.target.value.buffer);
+            logPacket('RX', val[1] || 0x00, val);
+          });
+        }
+        appState.simMode = false;
+        updateBleBadge();
+        document.getElementById('headerDeviceName').textContent = bleDevice.name || 'OTM7KHC';
+        closeModal('modal-ble');
+        showToast(`실제 충전기(${bleDevice.name})에 연결되었습니다.`);
+        sendStatusRequest();
+      } catch (err) {
+        showToast(`BLE 연결 취소/실패: ${err.message}`);
+      }
+    }
+
+    // =========================================================================
+    // 3. 명령어 핸들러 (0x10 ~ 0xE3)
+    // =========================================================================
+    function sendStatusRequest() {
+      const unix = Math.floor(Date.now() / 1000);
+      const timeBytes = [unix & 0xFF, (unix >> 8) & 0xFF, (unix >> 16) & 0xFF, (unix >> 24) & 0xFF];
+      sendProtocolCommand(0x10, [...asciiBytes(appState.userId), ...timeBytes]);
+      showToast('충전기 상태 확인 요청(0x10)을 전송했습니다.');
+    }
+
+    function toggleCharging() {
+      if (appState.chargerState === 'charging') {
+        sendProtocolCommand(0x60, asciiBytes(appState.userId));
+        setChargerState('standby');
+        showToast('충전 종료 명령(0x60)을 전송했습니다.');
+      } else {
+        sendProtocolCommand(0x50, asciiBytes(appState.userId));
+        setChargerState('charging');
+        showToast('충전 시작 명령(0x50)을 전송했습니다.');
+      }
+    }
+
+    function sendModeCheck() {
+      sendProtocolCommand(0x20, asciiBytes(appState.userId));
+      showToast(`현재 운영 모드: ${appState.mode === 0 ? '즉시충전' : '사용자인증'}`);
+    }
+
+    function sendModeChange(m) {
+      appState.mode = m;
+      sendProtocolCommand(0x70, [...asciiBytes(appState.userId), m]);
+      document.getElementById('lcdMode').textContent = m === 0 ? '즉시 충전' : '사용자 인증';
+      const b0 = document.getElementById('modeBtn0');
+      const b1 = document.getElementById('modeBtn1');
+      if (m === 0) {
+        b0.className = 'text-left p-3.5 rounded-2xl border-2 transition border-dome-primary dark:border-emerald-500 bg-dome-sage/60 dark:bg-dome-primary/25';
+        b1.className = 'text-left p-3.5 rounded-2xl border-2 transition border-slate-200 dark:border-dome-primary/25';
+        document.getElementById('modeTag0').classList.remove('hidden');
+        document.getElementById('modeTag1').classList.add('hidden');
+      } else {
+        b1.className = 'text-left p-3.5 rounded-2xl border-2 transition border-dome-primary dark:border-emerald-500 bg-dome-sage/60 dark:bg-dome-primary/25';
+        b0.className = 'text-left p-3.5 rounded-2xl border-2 transition border-slate-200 dark:border-dome-primary/25';
+        document.getElementById('modeTag1').classList.remove('hidden');
+        document.getElementById('modeTag0').classList.add('hidden');
+      }
+      showToast(`운영 모드가 [${m === 0 ? '즉시충전' : '사용자인증'}]으로 변경되었습니다.`);
+    }
+
+    function toggleDay(bit, el) {
+      appState.scheduleMask ^= bit;
+      if (appState.scheduleMask & bit) {
+        el.className = 'day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-primary text-dome-cream';
+      } else {
+        el.className = 'day-btn py-2 rounded-xl text-[11px] font-bold bg-dome-sage dark:bg-dome-primary/20 text-dome-primary dark:text-emerald-300';
+      }
+    }
+
+    function sendScheduleSave() {
+      const [sh, sm] = document.getElementById('schedStart').value.split(':').map(Number);
+      const [eh, em] = document.getElementById('schedEnd').value.split(':').map(Number);
+      sendProtocolCommand(0xE0, [...asciiBytes(appState.userId), appState.scheduleMask, sh, sm, eh, em]);
+      showToast(`예약 설정 저장 완료 (요일 0x${appState.scheduleMask.toString(16).toUpperCase().padStart(2,'0')})`);
+    }
+
+    function sendScheduleCheck() {
+      sendProtocolCommand(0xE2, asciiBytes(appState.userId));
+      showToast('예약 충전 설정을 조회(0xE2)했습니다.');
+    }
+
+    function sendHistoryRequest() {
+      sendProtocolCommand(0xD0, asciiBytes(appState.userId));
+      renderMockHistory();
+      showToast('충전 기록(0xD0) 동기화가 완료되었습니다.');
+    }
+
+    function sendIdChange() {
+      const cur = document.getElementById('inputCurrentId').value.trim();
+      const next = document.getElementById('inputNewId').value.trim();
+      if (!/^\d{4}$/.test(cur) || !/^\d{4}$/.test(next)) {
+        showToast('ID는 숫자 4자리로 입력해 주세요.');
+        return;
+      }
+      sendProtocolCommand(0x30, [...asciiBytes(cur), ...asciiBytes(next)]);
+      appState.userId = next;
+      document.getElementById('headerUserRole').textContent = `ID ${next}`;
+      showToast(`사용자 ID 변경(0x30) 요청: ${cur} → ${next}`);
+    }
+
+    function sendMasterPwSet() {
+      sendProtocolCommand(0x42, asciiBytes('0066'));
+      showToast('마스터 비밀번호 설정(0x42) 요청을 전송했습니다.');
+    }
+
+    function sendIdReset() {
+      sendProtocolCommand(0x40, asciiBytes('0066'));
+      showToast('마스터 ID(0066)로 초기화(0x40)를 요청했습니다.');
+    }
+
+    function sendNameChange() {
+      const nm = document.getElementById('inputChargerName').value.trim();
+      if (!/^\d{4}$/.test(nm)) {
+        showToast('충전기 이름은 숫자 4자리여야 합니다.');
+        return;
+      }
+      sendProtocolCommand(0x80, [...asciiBytes(appState.userId), ...asciiBytes(nm)]);
+      appState.chargerName = nm;
+      document.getElementById('headerDeviceName').textContent = `OTM7KHC-${nm}`;
+      showToast(`충전기 이름 변경(0x80) 완료! 재접속이 필요합니다.`);
+    }
+
+    function sendFwRequest() {
+      sendProtocolCommand(0xC0, asciiBytes(appState.userId));
+      document.getElementById('fwVersionText').textContent = 'V2.0 (0x14.00)';
+      showToast('펌웨어 버전(0xC0) 조회 완료: V2.0');
+    }
+
+    // =========================================================================
+    // 4. UI 상태 업데이트 & 시뮬레이션 루프
+    // =========================================================================
+    const CIRC = 515.2;
+
+    function setChargerState(s) {
+      appState.chargerState = s;
+      document.querySelectorAll('.sim-state-btn').forEach(b => {
+        if (b.dataset.sim === s) {
+          b.className = 'sim-state-btn text-[11px] py-1.5 rounded-xl font-bold bg-dome-primary text-dome-cream border border-dome-primary transition';
+        } else {
+          b.className = 'sim-state-btn text-[11px] py-1.5 rounded-xl font-semibold border border-dome-primary/20 text-slate-600 dark:text-slate-300 transition';
+        }
+      });
+
+      const label = document.getElementById('statusLabel');
+      const kwEl = document.getElementById('livePowerKw');
+      const arc = document.getElementById('powerGaugeArc');
+      const ampEl = document.getElementById('lcdAmp');
+      const btn = document.getElementById('chargeActionBtn');
+      const btnText = document.getElementById('chargeActionText');
+
+      if (s === 'standby') {
+        label.textContent = '충전 대기 (0x00)';
+        kwEl.textContent = '0.00';
+        arc.style.strokeDashoffset = CIRC;
+        arc.style.stroke = '#64748b';
+        ampEl.innerHTML = '0.0 <small class="text-xs font-semibold text-slate-400">A</small>';
+        btn.className = 'w-full py-4 rounded-2xl font-bold text-sm tracking-wide shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2 bg-dome-primary hover:bg-dome-dark text-dome-cream';
+        btnText.textContent = '충전 시작하기 (0x50)';
+      } else if (s === 'charging') {
+        const kw = ((220.4 * appState.maxAmp) / 1000).toFixed(2);
+        label.textContent = '충전 중 (0x01)';
+        kwEl.textContent = kw;
+        arc.style.stroke = '#265337';
+        arc.style.strokeDashoffset = CIRC * (1 - (appState.maxAmp / 32) * 0.88);
+        ampEl.innerHTML = `${appState.maxAmp.toFixed(1)} <small class="text-xs font-semibold text-slate-400">A</small>`;
+        btn.className = 'w-full py-4 rounded-2xl font-bold text-sm tracking-wide shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white';
+        btnText.textContent = '충전 종료하기 (0x60)';
+      } else {
+        label.textContent = '무인증/즉시 (0x02)';
+        kwEl.textContent = '7.04';
+        arc.style.stroke = '#4a8c62';
+        arc.style.strokeDashoffset = CIRC * 0.2;
+        ampEl.innerHTML = '32.0 <small class="text-xs font-semibold text-slate-400">A</small>';
+        btn.className = 'w-full py-4 rounded-2xl font-bold text-sm tracking-wide shadow-lg transition active:scale-[0.98] flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-700 text-white';
+        btnText.textContent = '충전 종료하기 (0x60)';
+      }
+    }
+
+    function onAmpChange(val) {
+      appState.maxAmp = Number(val);
+      const kw = ((220.4 * appState.maxAmp) / 1000).toFixed(1);
+      document.getElementById('maxAmpBadge').textContent = `${appState.maxAmp}A (${kw}kW)`;
+      if (appState.chargerState === 'charging') setChargerState('charging');
+    }
+
+    function toggleSimulatorMode() {
+      appState.simMode = !appState.simMode;
+      const t = document.getElementById('simModeToggle');
+      if (appState.simMode) {
+        t.className = 'w-12 h-6 rounded-full bg-dome-primary p-0.5 transition-colors flex items-center justify-end';
+      } else {
+        t.className = 'w-12 h-6 rounded-full bg-slate-500 p-0.5 transition-colors flex items-center justify-start';
+      }
+      updateBleBadge();
+      showToast(appState.simMode ? '시뮬레이터 모드가 켜졌습니다.' : '실제 BLE 모드로 전환되었습니다. 상단 버튼을 눌러 연결하세요.');
+    }
+
+    function enableSimFromModal() {
+      appState.simMode = true;
+      updateBleBadge();
+      closeModal('modal-ble');
+      showToast('시뮬레이터 모드로 연결되었습니다.');
+    }
+
+    function updateBleBadge() {
+      const txt = document.getElementById('blePillText');
+      const dot = document.getElementById('bleDot');
+      if (appState.simMode) {
+        txt.textContent = 'SIM 연결됨';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+      } else if (bleDevice?.gatt?.connected) {
+        txt.textContent = 'BLE 연결됨';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-ping';
+      } else {
+        txt.textContent = 'BLE 연결';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+      }
+    }
+
+    function handleBleButton() {
+      openModal('modal-ble');
+    }
+
+    function switchTab(id) {
+      document.querySelectorAll('.tab-view').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`tab-${id}`).classList.remove('hidden');
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        if (btn.dataset.tab === id) {
+          btn.className = 'nav-tab flex flex-col items-center gap-1 py-1 text-dome-primary dark:text-emerald-400 font-bold';
+        } else {
+          btn.className = 'nav-tab flex flex-col items-center gap-1 py-1 text-slate-400';
+        }
+      });
+      if (id === 'history') renderMockHistory();
+    }
+
+    function renderMockHistory() {
+      const records = [
+        { date: '2026-12-22 22:05', kwh: 28.4, min: '4h 02m' },
+        { date: '2026-12-19 23:10', kwh: 35.1, min: '5h 00m' },
+        { date: '2026-12-16 21:40', kwh: 19.6, min: '2h 48m' },
+        { date: '2026-12-13 22:30', kwh: 24.8, min: '3h 32m' },
+        { date: '2026-12-10 23:00', kwh: 20.5, min: '2h 55m' }
+      ];
+      document.getElementById('historyChart').innerHTML = records.map(r => `
+        <div class="flex flex-col items-center gap-1">
+          <div class="w-full h-20 bg-dome-sage dark:bg-[#1b2e23] rounded-t-lg flex items-end overflow-hidden">
+            <div class="w-full bg-dome-primary dark:bg-emerald-500 rounded-t-lg" style="height:${Math.round((r.kwh/40)*100)}%"></div>
+          </div>
+          <span class="text-[9px] text-slate-400">${r.date.slice(5,10)}</span>
+        </div>`).join('');
+
+      document.getElementById('historyList').innerHTML = records.map((r, i) => `
+        <div class="bg-white dark:bg-[#111f17] border border-dome-primary/15 dark:border-dome-primary/35 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <span class="text-xs font-bold block">#${i+1} · ${r.date}</span>
+            <span class="text-[11px] text-slate-500 dark:text-slate-400">충전 시간: ${r.min}</span>
+          </div>
+          <span class="text-sm font-extrabold text-dome-primary dark:text-emerald-400">${r.kwh.toFixed(2)} kWh</span>
+        </div>`).join('');
+    }
+
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    function toggleTheme() { document.documentElement.classList.toggle('dark'); }
+
+    let toastTimer;
+    function showToast(msg) {
+      const b = document.getElementById('toastBanner');
+      document.getElementById('toastMsg').textContent = msg;
+      b.classList.remove('opacity-0', '-translate-y-2');
+      b.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        b.classList.add('opacity-0', '-translate-y-2');
+        b.classList.remove('opacity-100', 'translate-y-0');
+      }, 2800);
+    }
+
+    // 실시간 충전량 증가 시뮬레이션
+    setInterval(() => {
+      if (appState.chargerState === 'charging' || appState.chargerState === 'nonpw') {
+        appState.seconds += 1;
+        appState.kwh += ((220.4 * appState.maxAmp) / 1000) / 3600;
+        const h = String(Math.floor(appState.seconds / 3600)).padStart(2, '0');
+        const m = String(Math.floor((appState.seconds % 3600) / 60)).padStart(2, '0');
+        const s = String(appState.seconds % 60).padStart(2, '0');
+        document.getElementById('sessionTime').textContent = `${h}:${m}:${s}`;
+        document.getElementById('sessionKwh').innerHTML = `${appState.kwh.toFixed(2)} <small class="text-[10px] font-normal">kWh</small>`;
+        document.getElementById('sessionCost').textContent = `₩${Math.round(appState.kwh * 133).toLocaleString()}`;
+      }
+    }, 1000);
+
+    // 초기 실행
+    window.addEventListener('DOMContentLoaded', () => {
+      injectBrandLogos();
+      setChargerState('charging');
+      renderMockHistory();
+    });
+  </script>
+</body>
+</html>
